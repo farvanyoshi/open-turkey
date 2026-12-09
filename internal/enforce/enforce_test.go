@@ -3,6 +3,7 @@ package enforce
 import (
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,6 +112,51 @@ func TestReconcileOneTimeWindows(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestOneTimeWindowSurvivesRestartWithClockAhead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.db")
+	open := func() *db.DB {
+		d, err := db.OpenDB(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { d.Close() })
+		return d
+	}
+	d := open()
+	if err := d.CreateBlock("once", db.ModeBlocklist); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC)
+	end := start.Add(2 * time.Hour)
+	if err := d.AddOneTimeWindow("once", start, end); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(d *db.DB, now time.Time, wantActive bool) {
+		t.Helper()
+		if err := reconcileSchedules(d, now); err != nil {
+			t.Fatal(err)
+		}
+		block, err := d.GetBlock("once")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if block.Active != wantActive {
+			t.Errorf("at %s: active = %v, want %v", now, block.Active, wantActive)
+		}
+	}
+
+	check(d, start, true)
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	d = open()
+	check(d, start.Add(5*time.Hour), false) // Boot clock is ahead.
+	check(d, start.Add(time.Hour), true)    // Clock sync restores the actual time.
+	check(d, end, false)
+	check(d, start.AddDate(0, 0, 1), false)
 }
 
 // TestReconcileKeepsLockedScheduledBlock checks that a schedule-activated
@@ -340,5 +386,25 @@ func TestInputsAllowlist(t *testing.T) {
 	}
 	if len(bp.AllowDomains) != 2 {
 		t.Errorf("AllowDomains = %v; want 2 entries", bp.AllowDomains)
+	}
+}
+
+func TestSkipBypassed(t *testing.T) {
+	d, err := db.OpenDB(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	now := time.Unix(1000, 0)
+	apps := []string{"firefox", "discord", "dolphin", "code"}
+
+	if got := skipBypassed(d, apps, now); len(got) != 4 {
+		t.Fatalf("no bypass: want all apps, got %v", got)
+	}
+	d.SetBypass("firefox", 2000)
+	d.SetBypass("kde", 500) // already expired
+	got := skipBypassed(d, apps, now)
+	if strings.Join(got, ",") != "discord,dolphin,code" {
+		t.Fatalf("got %v", got)
 	}
 }

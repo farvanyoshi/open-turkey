@@ -436,6 +436,7 @@ var blockAddAppCmd = &cobra.Command{
 		}
 
 		fmt.Printf("Applications added to block '%s' successfully.\n", name)
+		fmt.Print(criticalNote(processNames))
 	},
 }
 

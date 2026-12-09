@@ -49,6 +49,6 @@ echo "  open-turkey status                                  - Show the status of
 echo ""
 echo "Service management:"
 echo "  systemctl status open-turkey   - View service status"
-echo "  systemctl restart open-turkey  - Restart the service"
+echo "  (stop/restart are refused by design; the watchdog timer repairs the units)"
 echo "  journalctl -u open-turkey -f   - Follow logs in real time"
 echo ""

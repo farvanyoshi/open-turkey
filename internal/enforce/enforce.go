@@ -61,7 +61,7 @@ func Inputs(active []db.ActiveBlockDetail) (hostsDomains, apps []string, bp bloc
 // Apply forces every layer to match the active blocks. Used by the CLI right
 // after the desired state changes (start, stop, unlock, edit), where the domain
 // set may have changed and we want the effect immediately.
-func Apply(active []db.ActiveBlockDetail) error {
+func Apply(d *db.DB, active []db.ActiveBlockDetail) error {
 	hosts, apps, bp := Inputs(active)
 
 	var firstErr error
@@ -74,7 +74,7 @@ func Apply(active []db.ActiveBlockDetail) error {
 	note(blocker.ApplyHosts(hosts))        // empty list => removes our section
 	note(blocker.ApplyFirewall(hosts))     // empty list => removes the chain
 	note(blocker.ApplyBrowserPolicies(bp)) // empty policy => removes files
-	if len(apps) > 0 {
+	if apps = skipBypassed(d, apps, time.Now()); len(apps) > 0 {
 		blocker.KillBlocked(apps)
 	}
 	return firstErr
@@ -86,7 +86,7 @@ func ApplyFromDB(d *db.DB) error {
 	if err != nil {
 		return err
 	}
-	return Apply(active)
+	return Apply(d, active)
 }
 
 // Tick runs one daemon cycle: apply due queued edits, reconcile schedules,
@@ -153,7 +153,7 @@ func Tick(d *db.DB, now time.Time) error {
 	}
 
 	// Kill blocked processes.
-	if len(apps) > 0 {
+	if apps = skipBypassed(d, apps, now); len(apps) > 0 {
 		if killed, err := blocker.KillBlocked(apps); err != nil {
 			log.Printf("daemon: error killing blocked processes: %v", err)
 		} else if killed > 0 {
@@ -162,6 +162,30 @@ func Tick(d *db.DB, now time.Time) error {
 	}
 
 	return nil
+}
+
+// skipBypassed drops the apps of any critical group whose emergency bypass is
+// running (see the bypass command). If the bypass table can't be read, nothing
+// is skipped: failing closed keeps the block in force.
+func skipBypassed(d *db.DB, apps []string, now time.Time) []string {
+	if len(apps) == 0 {
+		return apps
+	}
+	bypassed, err := d.ActiveBypasses(now.Unix())
+	if err != nil {
+		log.Printf("enforce: reading bypasses: %v", err)
+		return apps
+	}
+	if len(bypassed) == 0 {
+		return apps
+	}
+	var out []string
+	for _, a := range apps {
+		if _, ok := bypassed[blocker.CriticalGroup(a)]; !ok {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // applyDueEdits applies the queued edits (see db/pending.go) whose time has
@@ -271,7 +295,7 @@ func reconcileSchedules(d *db.DB, now time.Time) error {
 			}
 		}
 	}
-	return d.PruneOneTimeWindows(now)
+	return nil
 }
 
 // ScheduleActiveNow reports whether a block's schedule enforces it now (see

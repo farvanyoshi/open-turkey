@@ -21,6 +21,7 @@ import (
 
 	"github.com/brunodcdo/open-turkey/internal/db"
 	"github.com/brunodcdo/open-turkey/internal/enforce"
+	"github.com/brunodcdo/open-turkey/internal/guard"
 )
 
 // Run starts the enforcement loop and blocks until a shutdown signal arrives.
@@ -44,9 +45,17 @@ func Run() error {
 		log.Printf("daemon: error in initial enforcement cycle: %v", err)
 	}
 
+	cycles := 0
 	for {
 		select {
 		case <-ticker.C:
+			// Every 30 s, make sure the watchdog timer (and our own unit)
+			// still exist and run; the timer does the same for us.
+			if cycles++; cycles%6 == 0 {
+				if err := guard.Ensure(); err != nil {
+					log.Printf("daemon: guard: %v", err)
+				}
+			}
 			if err := enforce.Tick(database, time.Now()); err != nil {
 				log.Printf("daemon: error in enforcement cycle: %v", err)
 			}

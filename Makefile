@@ -89,20 +89,17 @@ exec sudo $(INSTALL_PATH)/$(BINARY_INSTALLED) "$$@"\n' > $(INSTALL_PATH)/$(BINAR
 	printf 'ALL ALL=(root) NOPASSWD: $(INSTALL_PATH)/$(BINARY_INSTALLED)\n' > $(SUDOERS_FILE)
 	chmod 440 $(SUDOERS_FILE)
 
-	@echo ">> Installing the systemd service..."
-	cp systemd/open-turkey.service $(SERVICE_PATH)/open-turkey.service
-	chmod 644 $(SERVICE_PATH)/open-turkey.service
-
 	@echo ">> Creating database directory at $(DB_DIR)..."
 	mkdir -p $(DB_DIR)
 
-	@echo ">> Enabling and (re)starting the service..."
-	# restart, not start: on a reinstall the daemon is already running the old
-	# binary, and "start" would leave it that way. Stopping the daemon never
-	# lifts blocks, so the restart leaves no gap in enforcement.
-	systemctl daemon-reload
-	systemctl enable open-turkey.service
-	systemctl restart open-turkey.service
+	@echo ">> Installing and starting the systemd units..."
+	# The units (service, watchdog service + timer) are written by the binary
+	# itself (internal/guard), which also enables and starts them. The service
+	# refuses "systemctl restart", so a running daemon is replaced by killing it
+	# (Restart=always brings it back on the new binary). Stopping the daemon
+	# never lifts blocks, so this leaves no gap in enforcement.
+	-systemctl kill open-turkey.service
+	$(INSTALL_PATH)/$(BINARY_INSTALLED) guard
 
 	@echo ">> Installation completed successfully!"
 
@@ -119,15 +116,15 @@ uninstall:
 	# (a locked block) aborts the uninstall. Skipped if the binary is gone.
 	if [ -x $(INSTALL_PATH)/$(BINARY_INSTALLED) ]; then $(INSTALL_PATH)/$(BINARY_INSTALLED) prepare-uninstall; fi
 
-	@echo ">> Stopping the service..."
-	-systemctl stop open-turkey.service
-
-	@echo ">> Disabling the service..."
-	-systemctl disable open-turkey.service
-
-	@echo ">> Removing the service file..."
-	rm -f $(SERVICE_PATH)/open-turkey.service
+	@echo ">> Removing the systemd units..."
+	# The service refuses manual stop while its unit is loaded, so delete the
+	# unit files first (also the enable symlinks), reload, then stop the
+	# now unit-less processes. Files go before anything is stopped so the
+	# watchdog has nothing left to repair.
+	rm -rf $(SERVICE_PATH)/open-turkey.service $(SERVICE_PATH)/open-turkey-guard.service $(SERVICE_PATH)/open-turkey-guard.timer $(SERVICE_PATH)/open-turkey.service.d $(SERVICE_PATH)/open-turkey-guard.service.d $(SERVICE_PATH)/open-turkey-guard.timer.d
+	rm -f $(SERVICE_PATH)/multi-user.target.wants/open-turkey.service $(SERVICE_PATH)/timers.target.wants/open-turkey-guard.timer
 	systemctl daemon-reload
+	-systemctl stop open-turkey-guard.timer open-turkey-guard.service open-turkey.service
 
 	@echo ">> Removing the wrapper script and the real binary..."
 	rm -f $(INSTALL_PATH)/$(BINARY_NAME)

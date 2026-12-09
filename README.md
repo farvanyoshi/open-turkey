@@ -255,13 +255,23 @@ Remove an entire block (must be inactive, and not within 2 hours of a schedule w
 open-turkey block remove social-media
 ```
 
+## Critical apps and the emergency bypass
+
+Firefox, VS Code and KDE apps (Plasma shell, KWin, Dolphin, Konsole, Kate, ...) can be
+blocked, but they keep an escape hatch: `open-turkey bypass firefox|vscode|kde` runs a
+100-character typing challenge, then stops killing that group for 30 minutes, even while
+a locked, time-locked or scheduled block lists it. Sites stay blocked. Run it with no
+argument to see the groups and any running bypass. The groups are compiled in
+(`internal/blocker/critical.go`) and can't be extended from the CLI.
+
 ## Service (daemon) and logs
 
 The daemon is managed by `systemd`:
 
 ```bash
 systemctl status open-turkey
-systemctl restart open-turkey
+# "systemctl stop/restart" is refused by design; to bounce the daemon use:
+sudo systemctl kill open-turkey
 journalctl -u open-turkey -f
 ```
 

@@ -56,6 +56,8 @@ func (w OneTimeWindow) Includes(now time.Time) bool {
 }
 
 // OneTimeBlocks returns the names of blocks with a window open at now.
+// Keep expired windows in the database: a boot clock that is ahead can make
+// them look expired until time synchronization corrects the wall clock.
 func (d *DB) OneTimeBlocks(now time.Time) ([]string, error) {
 	rows, err := d.conn.Query(`
 		SELECT DISTINCT b.name FROM one_time_windows w
@@ -76,10 +78,4 @@ func (d *DB) OneTimeBlocks(now time.Time) ([]string, error) {
 		names = append(names, name)
 	}
 	return names, rows.Err()
-}
-
-// PruneOneTimeWindows drops completed windows. It leaves future windows intact.
-func (d *DB) PruneOneTimeWindows(now time.Time) error {
-	_, err := d.conn.Exec("DELETE FROM one_time_windows WHERE ends_at <= ?", now.Unix())
-	return err
 }
