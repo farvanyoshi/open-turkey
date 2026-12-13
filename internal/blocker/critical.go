@@ -58,6 +58,28 @@ var (
 	kdePrefixes = []string{"org.kde.", "plasma", "kwin", "kdeconnect"}
 )
 
+// bypassSites are sites that follow a group's bypass: while it runs they are
+// let through every site layer (hosts, firewall, browser policy), subdomains
+// included. Like the groups, the list is compiled in. These are the
+// last-minute tools that must stay reachable when the browser is bypassed.
+var bypassSites = map[string][]string{
+	GroupFirefox: {"claude.ai", "chatgpt.com"},
+}
+
+// BypassSites returns the sites a group's bypass lets through.
+func BypassSites(group string) []string { return bypassSites[group] }
+
+// InSiteSet reports whether host is one of sites or a subdomain of one.
+func InSiteSet(host string, sites []string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	for _, s := range sites {
+		if h == s || strings.HasSuffix(h, "."+s) {
+			return true
+		}
+	}
+	return false
+}
+
 // CriticalGroup returns the critical group a process name or app ID belongs
 // to, or "" if it isn't critical. Matching is case-insensitive.
 func CriticalGroup(name string) string {

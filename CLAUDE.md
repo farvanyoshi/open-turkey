@@ -54,7 +54,9 @@ check that everything compiles: `CGO_ENABLED=0 go build ./...`.
 - **Critical apps** (`blocker/critical.go`, `cli/bypass.go`, `db/bypass.go`): Firefox, VS Code and
   KDE are hardcoded groups (deliberately not extensible via CLI/DB/config). They can be blocked, but
   `bypass <group>` (typing challenge, 100 chars) pauses killing that group for 30 min, even under
-  char/time locks or schedule windows; `enforce.skipBypassed` filters the kill list. Sites unaffected.
+  char/time locks or schedule windows; `enforce.skipBypassedApps` filters the kill list. The firefox
+  bypass also frees `claude.ai` and `chatgpt.com` (`blocker.BypassSites`; subdomains too) from the hosts,
+  firewall and browser-policy layers via `enforce.skipBypassedSites`; all other sites stay blocked.
 - **DB** (`internal/db/`): SQLite at `/var/lib/open-turkey/open-turkey.db` (WAL);
   `OPEN_TURKEY_DB` overrides the path (tests only; the unit never sets it).
   `db.go` core + `features.go` (modes, patterns, schedules, time locks, schema

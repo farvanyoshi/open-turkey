@@ -63,6 +63,8 @@ func Inputs(active []db.ActiveBlockDetail) (hostsDomains, apps []string, bp bloc
 // set may have changed and we want the effect immediately.
 func Apply(d *db.DB, active []db.ActiveBlockDetail) error {
 	hosts, apps, bp := Inputs(active)
+	byp := activeBypasses(d, time.Now())
+	hosts, bp = skipBypassedSites(hosts, bp, byp)
 
 	var firstErr error
 	note := func(err error) {
@@ -74,7 +76,7 @@ func Apply(d *db.DB, active []db.ActiveBlockDetail) error {
 	note(blocker.ApplyHosts(hosts))        // empty list => removes our section
 	note(blocker.ApplyFirewall(hosts))     // empty list => removes the chain
 	note(blocker.ApplyBrowserPolicies(bp)) // empty policy => removes files
-	if apps = skipBypassed(d, apps, time.Now()); len(apps) > 0 {
+	if apps = skipBypassedApps(apps, byp); len(apps) > 0 {
 		blocker.KillBlocked(apps)
 	}
 	return firstErr
@@ -104,6 +106,8 @@ func Tick(d *db.DB, now time.Time) error {
 		return err
 	}
 	hosts, apps, bp := Inputs(active)
+	byp := activeBypasses(d, now)
+	hosts, bp = skipBypassedSites(hosts, bp, byp)
 
 	// Site layers, re-applied only on drift (so an idle system does no writes).
 	if len(hosts) > 0 {
@@ -153,7 +157,7 @@ func Tick(d *db.DB, now time.Time) error {
 	}
 
 	// Kill blocked processes.
-	if apps = skipBypassed(d, apps, now); len(apps) > 0 {
+	if apps = skipBypassedApps(apps, byp); len(apps) > 0 {
 		if killed, err := blocker.KillBlocked(apps); err != nil {
 			log.Printf("daemon: error killing blocked processes: %v", err)
 		} else if killed > 0 {
@@ -164,28 +168,68 @@ func Tick(d *db.DB, now time.Time) error {
 	return nil
 }
 
-// skipBypassed drops the apps of any critical group whose emergency bypass is
-// running (see the bypass command). If the bypass table can't be read, nothing
-// is skipped: failing closed keeps the block in force.
-func skipBypassed(d *db.DB, apps []string, now time.Time) []string {
-	if len(apps) == 0 {
-		return apps
-	}
-	bypassed, err := d.ActiveBypasses(now.Unix())
+// activeBypasses returns the critical groups whose emergency bypass is
+// running (see the bypass command). If the table can't be read it returns
+// nothing: failing closed keeps the blocks in force.
+func activeBypasses(d *db.DB, now time.Time) map[string]int64 {
+	byp, err := d.ActiveBypasses(now.Unix())
 	if err != nil {
 		log.Printf("enforce: reading bypasses: %v", err)
-		return apps
+		return nil
 	}
-	if len(bypassed) == 0 {
+	return byp
+}
+
+// skipBypassedApps drops the apps of every bypassed critical group.
+func skipBypassedApps(apps []string, byp map[string]int64) []string {
+	if len(byp) == 0 {
 		return apps
 	}
 	var out []string
 	for _, a := range apps {
-		if _, ok := bypassed[blocker.CriticalGroup(a)]; !ok {
+		if _, ok := byp[blocker.CriticalGroup(a)]; !ok {
 			out = append(out, a)
 		}
 	}
 	return out
+}
+
+// skipBypassedSites lets the sites that follow a running bypass through every
+// site layer: they leave the blocklist domains (hosts, firewall, browser
+// policy) and the patterns naming them, and join the allowlist if one is on.
+func skipBypassedSites(hosts []string, bp blocker.BrowserPolicy, byp map[string]int64) ([]string, blocker.BrowserPolicy) {
+	var exempt []string
+	for g := range byp {
+		exempt = append(exempt, blocker.BypassSites(g)...)
+	}
+	if len(exempt) == 0 {
+		return hosts, bp
+	}
+	keepHosts := func(in []string) []string {
+		var out []string
+		for _, h := range in {
+			if !blocker.InSiteSet(h, exempt) {
+				out = append(out, h)
+			}
+		}
+		return out
+	}
+	var patterns []string
+	for _, p := range bp.BlockPatterns {
+		named := false
+		for _, e := range exempt {
+			named = named || strings.Contains(strings.ToLower(p), e)
+		}
+		if !named {
+			patterns = append(patterns, p)
+		}
+	}
+	bp.BlockDomains = keepHosts(bp.BlockDomains)
+	bp.BlockPatterns = patterns
+	if bp.AllowMode {
+		bp.AllowDomains = append(append([]string{}, bp.AllowDomains...), exempt...)
+	}
+	return keepHosts(hosts), bp
 }
 
 // applyDueEdits applies the queued edits (see db/pending.go) whose time has

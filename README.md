@@ -260,7 +260,9 @@ open-turkey block remove social-media
 Firefox, VS Code and KDE apps (Plasma shell, KWin, Dolphin, Konsole, Kate, ...) can be
 blocked, but they keep an escape hatch: `open-turkey bypass firefox|vscode|kde` runs a
 100-character typing challenge, then stops killing that group for 30 minutes, even while
-a locked, time-locked or scheduled block lists it. Sites stay blocked. Run it with no
+a locked, time-locked or scheduled block lists it. The `firefox` bypass also lets
+`claude.ai` and `chatgpt.com` through (all layers, applied immediately); every other site
+stays blocked. Run it with no
 argument to see the groups and any running bypass. The groups are compiled in
 (`internal/blocker/critical.go`) and can't be extended from the CLI.
 

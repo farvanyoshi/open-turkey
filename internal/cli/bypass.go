@@ -5,7 +5,8 @@
 // bypass command pauses process killing for one of those groups for
 // BypassDuration, after a typing challenge. It works however the block is held
 // (char lock, time lock, scheduled window), because that is its whole purpose;
-// the price is the challenge. It never affects sites, and the set of groups is
+// the price is the challenge. It affects only the sites named in
+// blocker.BypassSites (claude.ai and chatgpt.com for firefox), and the set of groups is
 // compiled in, so it can't be extended from the CLI.
 package cli
 
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/brunodcdo/open-turkey/internal/blocker"
+	"github.com/brunodcdo/open-turkey/internal/enforce"
 	"github.com/brunodcdo/open-turkey/internal/lock"
 	"github.com/spf13/cobra"
 )
@@ -33,7 +35,8 @@ var bypassCmd = &cobra.Command{
 	Long: `Firefox, VS Code and KDE apps can be blocked, but are critical enough to keep an
 emergency way out. 'bypass <group>' runs a typing challenge, then stops killing
 that group's processes for 30 minutes, even while a locked, time-locked or
-scheduled block lists them. Sites stay blocked. The groups are fixed.
+scheduled block lists them. The firefox bypass also lets claude.ai and
+chatgpt.com through; every other site stays blocked. The groups are fixed.
 
 With no argument, lists the groups and any running bypass.`,
 	Args: cobra.MaximumNArgs(1),
@@ -79,7 +82,15 @@ With no argument, lists the groups and any running bypass.`,
 		if err := database.SetBypass(group, until.Unix()); err != nil {
 			return err
 		}
-		fmt.Printf("%s apps won't be killed until %s. Sites stay blocked.\n", group, until.Format("15:04"))
+		// Apply now so the sites open immediately, not at the next daemon tick.
+		if err := enforce.ApplyFromDB(database); err != nil {
+			return err
+		}
+		fmt.Printf("%s apps won't be killed until %s.", group, until.Format("15:04"))
+		if sites := blocker.BypassSites(group); len(sites) > 0 {
+			fmt.Printf(" %s are reachable until then.", strings.Join(sites, " and "))
+		}
+		fmt.Println(" Other sites stay blocked.")
 		notify("Open Turkey", fmt.Sprintf("%s bypass until %s", group, until.Format("15:04")))
 		return nil
 	},
