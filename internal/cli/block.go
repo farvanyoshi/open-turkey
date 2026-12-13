@@ -186,6 +186,10 @@ var blockCreateCmd = &cobra.Command{
 	Args: cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		name := args[0]
+		if name == quickBlock {
+			fmt.Fprintf(os.Stderr, "Error: '%s' is reserved for the 'quick' command\n", quickBlock)
+			os.Exit(1)
+		}
 
 		allowlist, _ := cmd.Flags().GetBool("allowlist")
 		template, _ := cmd.Flags().GetString("template")

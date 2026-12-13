@@ -130,6 +130,16 @@ open-turkey start social-media --for 2h            # can't be removed for 2 hour
 open-turkey start social-media --until 17:00       # can't be removed until 17:00
 ```
 
+Block something right now without creating a block first:
+
+```bash
+open-turkey quick --site reddit.com,x.com --app discord
+open-turkey quick --site youtube.com --for 2h      # takes the same lock flags as start
+open-turkey stop quick                             # end it (or 'unlock quick' if locked)
+```
+
+`quick` uses one reserved block named `quick` (so `block create quick` is refused), which means `status`, `stop`, `unlock` and the locks all work on it as on any block. When `quick` is not active, a new call starts a fresh one-off; when it is active, a call only adds to it and can only strengthen its locks.
+
 Schedule a one-time block:
 
 ```bash

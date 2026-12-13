@@ -69,57 +69,23 @@ shortened or removed this way.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		blockName := args[0]
 
-		useLock, err := cmd.Flags().GetBool("lock")
-		if err != nil {
-			return err
-		}
-		lockChars, err := cmd.Flags().GetInt("lock-chars")
-		if err != nil {
-			return err
-		}
-		forDur, err := cmd.Flags().GetString("for")
-		if err != nil {
-			return err
-		}
 		untilClock, err := cmd.Flags().GetString("until")
 		if err != nil {
 			return err
 		}
 		if cmd.Flags().Changed("from") {
-			if useLock || cmd.Flags().Changed("lock-chars") || cmd.Flags().Changed("for") {
+			if cmd.Flags().Changed("lock") || cmd.Flags().Changed("lock-chars") || cmd.Flags().Changed("for") {
 				return fmt.Errorf("--from uses --until and cannot be combined with --for, --lock or --lock-chars")
 			}
 			from, _ := cmd.Flags().GetString("from")
 			return scheduleOneTime(blockName, from, untilClock, time.Now())
 		}
 
-		if useLock && lockChars < lock.MinLockChars {
-			return fmt.Errorf("--lock-chars must be at least %d (got %d)", lock.MinLockChars, lockChars)
+		locks, err := parseLocks(cmd, time.Now())
+		if err != nil {
+			return err
 		}
-		if cmd.Flags().Changed("for") && cmd.Flags().Changed("until") {
-			return fmt.Errorf("use only one of --for or --until")
-		}
-
-		// Compute the time-lock expiry (0 = none).
-		var lockedUntil int64
-		now := time.Now()
-		switch {
-		case forDur != "":
-			d, err := time.ParseDuration(forDur)
-			if err != nil {
-				return fmt.Errorf("invalid --for duration %q: %w", forDur, err)
-			}
-			if d <= 0 {
-				return fmt.Errorf("--for duration must be positive")
-			}
-			lockedUntil = now.Add(d).Unix()
-		case cmd.Flags().Changed("until"):
-			t, err := parseBlockTime(now, "until", untilClock)
-			if err != nil {
-				return err
-			}
-			lockedUntil = t.Unix()
-		}
+		useLock, lockChars, lockedUntil := locks.useLock, locks.chars, locks.until
 
 		database, err := openDB()
 		if err != nil {
@@ -135,7 +101,7 @@ shortened or removed this way.`,
 			return fmt.Errorf("block '%s' has nothing to enforce. Add sites, apps or patterns first", blockName)
 		}
 		if detail.Active {
-			return strengthenLocks(database, detail, useLock, lockChars, cmd.Flags().Changed("lock-chars"), lockedUntil)
+			return strengthenLocks(database, detail, useLock, lockChars, locks.charsGiven, lockedUntil)
 		}
 
 		chars := 0
@@ -161,6 +127,70 @@ shortened or removed this way.`,
 		notify("Open Turkey", fmt.Sprintf("Block '%s' is now active", blockName))
 		return nil
 	},
+}
+
+// lockSpec is the lock requested through the --lock/--lock-chars/--for/--until
+// flags shared by start and quick.
+type lockSpec struct {
+	useLock    bool
+	chars      int
+	charsGiven bool  // --lock-chars was passed explicitly
+	until      int64 // time-lock expiry in unix seconds, 0 = none
+}
+
+// addLockFlags registers the lock flags on cmd.
+func addLockFlags(cmd *cobra.Command) {
+	cmd.Flags().Bool("lock", false, "Lock the block (requires a challenge to deactivate)")
+	cmd.Flags().Int("lock-chars", lock.DefaultLockChars, "Number of characters in the unlock challenge")
+	cmd.Flags().String("for", "", "Time lock: keep the block un-removable for this duration (e.g. 2h, 90m)")
+	cmd.Flags().String("until", "", "End time (HH:MM or YYYY-MM-DD HH:MM)")
+}
+
+// parseLocks reads and validates the flags registered by addLockFlags.
+func parseLocks(cmd *cobra.Command, now time.Time) (lockSpec, error) {
+	var l lockSpec
+	var err error
+	if l.useLock, err = cmd.Flags().GetBool("lock"); err != nil {
+		return l, err
+	}
+	if l.chars, err = cmd.Flags().GetInt("lock-chars"); err != nil {
+		return l, err
+	}
+	l.charsGiven = cmd.Flags().Changed("lock-chars")
+	forDur, err := cmd.Flags().GetString("for")
+	if err != nil {
+		return l, err
+	}
+	untilClock, err := cmd.Flags().GetString("until")
+	if err != nil {
+		return l, err
+	}
+
+	if l.useLock && l.chars < lock.MinLockChars {
+		return l, fmt.Errorf("--lock-chars must be at least %d (got %d)", lock.MinLockChars, l.chars)
+	}
+	if cmd.Flags().Changed("for") && cmd.Flags().Changed("until") {
+		return l, fmt.Errorf("use only one of --for or --until")
+	}
+
+	switch {
+	case forDur != "":
+		d, err := time.ParseDuration(forDur)
+		if err != nil {
+			return l, fmt.Errorf("invalid --for duration %q: %w", forDur, err)
+		}
+		if d <= 0 {
+			return l, fmt.Errorf("--for duration must be positive")
+		}
+		l.until = now.Add(d).Unix()
+	case cmd.Flags().Changed("until"):
+		t, err := parseBlockTime(now, "until", untilClock)
+		if err != nil {
+			return l, err
+		}
+		l.until = t.Unix()
+	}
+	return l, nil
 }
 
 // strengthenLocks handles "start" on a block that is already active: it can add
@@ -454,10 +484,7 @@ func blockHold(database *db.DB, name string, now time.Time) (holdState, error) {
 }
 
 func init() {
-	startCmd.Flags().Bool("lock", false, "Lock the block (requires a challenge to deactivate)")
-	startCmd.Flags().Int("lock-chars", lock.DefaultLockChars, "Number of characters in the unlock challenge")
-	startCmd.Flags().String("for", "", "Time lock: keep the block un-removable for this duration (e.g. 2h, 90m)")
-	startCmd.Flags().String("until", "", "End time (HH:MM or YYYY-MM-DD HH:MM)")
+	addLockFlags(startCmd)
 	startCmd.Flags().String("from", "", "Schedule a one-time block starting at this time (requires --until)")
 	rootCmd.AddCommand(startCmd)
 	rootCmd.AddCommand(stopCmd)
