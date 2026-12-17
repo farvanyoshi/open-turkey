@@ -21,6 +21,17 @@ func (d *DB) AddOneTimeWindow(name string, start, end time.Time) error {
 	return nil
 }
 
+// RemoveOneTimeWindow deletes one scheduled window, identified by its times.
+func (d *DB) RemoveOneTimeWindow(name string, w OneTimeWindow) error {
+	id, err := d.getBlockID(name)
+	if err != nil {
+		return err
+	}
+	_, err = d.conn.Exec(`DELETE FROM one_time_windows WHERE block_id = ? AND starts_at = ? AND ends_at = ?`,
+		id, w.Start.Unix(), w.End.Unix())
+	return err
+}
+
 // OneTimeWindows lists a block's windows that have yet to end. The name must
 // refer to an existing block.
 func (d *DB) OneTimeWindows(name string, now time.Time) ([]OneTimeWindow, error) {

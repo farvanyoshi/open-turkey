@@ -2,9 +2,12 @@ package cli
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/brunodcdo/open-turkey/internal/db"
+	"github.com/brunodcdo/open-turkey/internal/schedule"
+	"github.com/spf13/cobra"
 )
 
 const blockTimeLayout = "2006-01-02 15:04"
@@ -73,4 +76,49 @@ func scheduleOneTime(name, from, until string, now time.Time) error {
 
 func windowRange(w db.OneTimeWindow) string {
 	return fmt.Sprintf("%s to %s", w.Start.Format(blockTimeLayout), w.End.Format(blockTimeLayout))
+}
+
+// removeOneTime cancels an upcoming one-time window. Windows are numbered 1..n
+// in start order, as 'block info' lists them. A window that is open or starts
+// within schedule.EditFreeze can't be cancelled.
+func removeOneTime(name string, num int, now time.Time) error {
+	database, err := openDB()
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+
+	windows, err := database.OneTimeWindows(name, now)
+	if err != nil {
+		return err
+	}
+	if num < 1 || num > len(windows) {
+		return fmt.Errorf("one-time window %d not found in block '%s'", num, name)
+	}
+	w := windows[num-1]
+	if !w.Start.After(now.Add(schedule.EditFreeze)) {
+		return fmt.Errorf("one-time window %d for '%s' is open or starts within %s, and can't be removed until it closes", num, name, freezeLead())
+	}
+	if err := database.RemoveOneTimeWindow(name, w); err != nil {
+		return err
+	}
+	fmt.Printf("One-time window %s removed from '%s'.\n", windowRange(w), name)
+	return nil
+}
+
+var scheduleRemoveOnceCmd = &cobra.Command{
+	Use:   "remove-once [block] [number]",
+	Short: "Cancel an upcoming one-time block (more than the edit freeze away)",
+	Args:  cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		num, err := strconv.Atoi(args[1])
+		if err != nil {
+			return fmt.Errorf("invalid window number %q", args[1])
+		}
+		return removeOneTime(args[0], num, time.Now())
+	},
+}
+
+func init() {
+	scheduleCmd.AddCommand(scheduleRemoveOnceCmd)
 }

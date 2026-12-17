@@ -152,7 +152,9 @@ Times are local. With clock-only input, the start is the next occurrence of
 The daemon enforces the window once and releases it at the end. Manual
 activations and recurring schedules can still keep the block active.
 The two-hour schedule edit freeze also applies to one-time windows.
-Use `status` or `block info <name>` to see upcoming and current windows.
+Use `status` or `block info <name>` to see upcoming and current windows (numbered).
+To cancel an upcoming one-time window, run `open-turkey schedule remove-once social-media 1`;
+this is refused once the window is open or starts within two hours.
 
 Recurring schedule (the daemon activates/deactivates it automatically):
 

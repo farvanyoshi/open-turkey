@@ -35,3 +35,30 @@ func TestParseBlockTime(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveOneTime(t *testing.T) {
+	t.Setenv("OPEN_TURKEY_DB", t.TempDir()+"/t.db")
+	database, err := openDB()
+	if err != nil {
+		t.Skip(err)
+	}
+	if err := database.CreateBlock("b", ""); err != nil {
+		t.Skip(err)
+	}
+	now := time.Now()
+	soon := now.Add(time.Hour)
+	far := now.Add(5 * time.Hour)
+	database.AddOneTimeWindow("b", soon, soon.Add(time.Hour))
+	database.AddOneTimeWindow("b", far, far.Add(time.Hour))
+	database.Close()
+
+	if err := removeOneTime("b", 1, now); err == nil {
+		t.Fatal("window within the freeze was removed")
+	}
+	if err := removeOneTime("b", 2, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeOneTime("b", 2, now); err == nil {
+		t.Fatal("removed window still listed")
+	}
+}

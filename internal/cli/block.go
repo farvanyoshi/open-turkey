@@ -670,8 +670,8 @@ var blockInfoCmd = &cobra.Command{
 		if len(windows) > 0 {
 			fmt.Println()
 			fmt.Println("One-time windows:")
-			for _, w := range windows {
-				fmt.Printf("  %s\n", windowRange(w))
+			for i, w := range windows {
+				fmt.Printf("  [%d] %s\n", i+1, windowRange(w))
 			}
 		}
 
