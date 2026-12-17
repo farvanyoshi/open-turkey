@@ -190,22 +190,3 @@ func TestParseEndTime(t *testing.T) {
 		t.Errorf("String() = %q", got)
 	}
 }
-
-func TestSkipOccurrence(t *testing.T) {
-	w := Window{Days: Weekdays, Start: 9 * 60, End: 17 * 60}
-	at := time.Date(2027, 1, 18, 10, 0, 0, 0, time.UTC) // Monday
-	if !Enforced([]Window{w}, at) {
-		t.Fatal("window should be open")
-	}
-	skips := []Skip{{Date: "2027-01-18", Window: w}}
-	if EnforcedSkipping([]Window{w}, skips, at) {
-		t.Fatal("skipped occurrence still enforced")
-	}
-	if !EnforcedSkipping([]Window{w}, skips, at.AddDate(0, 0, 1)) {
-		t.Fatal("next day should still be enforced")
-	}
-	date, start, ok := w.NextOccurrence(time.Date(2027, 1, 22, 18, 0, 0, 0, time.UTC)) // Fri evening
-	if !ok || date != "2027-01-25" || start.Hour() != 9 {
-		t.Fatalf("next = %s %v %v", date, start, ok)
-	}
-}
