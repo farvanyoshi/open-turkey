@@ -157,6 +157,15 @@ CREATE TABLE IF NOT EXISTS schedules (
     FOREIGN KEY (block_id) REFERENCES blocks(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS schedule_skips (
+    block_id  INTEGER NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,
+    date      TEXT NOT NULL,
+    days_mask INTEGER NOT NULL,
+    start_min INTEGER NOT NULL,
+    end_min   INTEGER NOT NULL,
+    PRIMARY KEY (block_id, date, days_mask, start_min, end_min)
+);
+
 CREATE TABLE IF NOT EXISTS one_time_windows (
     block_id  INTEGER NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,
     starts_at INTEGER NOT NULL,

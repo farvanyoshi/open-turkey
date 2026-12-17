@@ -156,6 +156,17 @@ Use `status` or `block info <name>` to see upcoming and current windows (numbere
 To cancel an upcoming one-time window, run `open-turkey schedule remove-once social-media 1`;
 this is refused once the window is open or starts within two hours.
 
+Skip one occurrence of a recurring block window, decided more than two hours ahead:
+
+```bash
+open-turkey schedule skip social-media 1                    # next occurrence of schedule 1
+open-turkey schedule skip social-media 1 --date 2027-01-18  # a specific day
+```
+
+Undo it with `open-turkey schedule unskip social-media 1 [--date ...]` (never refused).
+The schedule stays; only that day's window is cancelled. It is refused once the
+occurrence is open or starts within two hours. Allow windows can't be skipped.
+
 Recurring schedule (the daemon activates/deactivates it automatically):
 
 ```bash

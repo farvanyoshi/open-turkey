@@ -666,6 +666,7 @@ var blockInfoCmd = &cobra.Command{
 			for _, s := range schedules {
 				fmt.Printf("  [%d] %s\n", s.Num, s.Window())
 			}
+			printSkips(database, name)
 		}
 		if len(windows) > 0 {
 			fmt.Println()

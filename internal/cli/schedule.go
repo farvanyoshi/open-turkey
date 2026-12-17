@@ -4,6 +4,8 @@
 //	open-turkey schedule add <block> --allow --days fri,sat --from 18:00 --to 24:00
 //	open-turkey schedule list <block>
 //	open-turkey schedule remove <block> <number>
+//	open-turkey schedule skip <block> <number> [--date YYYY-MM-DD]
+//	open-turkey schedule unskip <block> <number> [--date YYYY-MM-DD]
 //
 // A block's schedules are either block windows (the block is on while one is
 // open) or allow windows (the block is on at all times except while one is
@@ -129,6 +131,7 @@ var scheduleListCmd = &cobra.Command{
 		for _, s := range schedules {
 			fmt.Printf("  [%d] %s\n", s.Num, s.Window())
 		}
+		printSkips(database, name)
 		return nil
 	},
 }
@@ -186,7 +189,123 @@ var scheduleRemoveCmd = &cobra.Command{
 	},
 }
 
+var scheduleSkipCmd = &cobra.Command{
+	Use:   "skip [block] [number]",
+	Short: "Skip one upcoming occurrence of a recurring block window (decided over the edit freeze ahead)",
+	Long: `Cancels a single occurrence of a recurring block window; the schedule itself
+stays. Without --date it skips the next occurrence. An occurrence that is open
+or starts within the edit freeze (2 hours) can't be skipped.`,
+	Args: cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		num, err := strconv.Atoi(args[1])
+		if err != nil {
+			return fmt.Errorf("invalid schedule number %q", args[1])
+		}
+		date, _ := cmd.Flags().GetString("date")
+		database, err := openDB()
+		if err != nil {
+			return err
+		}
+		defer database.Close()
+		return skipOccurrence(database, args[0], num, date, time.Now())
+	},
+}
+
+func skipOccurrence(database *db.DB, name string, num int, date string, now time.Time) error {
+	s, err := database.GetSchedule(name, num)
+	if err != nil {
+		return err
+	}
+	w := s.Window()
+	if w.Allow {
+		return fmt.Errorf("schedule %d of '%s' is an allow window; only block windows can be skipped", num, name)
+	}
+	var start time.Time
+	if date == "" {
+		var ok bool
+		if date, start, ok = w.NextOccurrence(now); !ok {
+			return fmt.Errorf("schedule %d of '%s' has no upcoming occurrence", num, name)
+		}
+	} else {
+		day, err := time.ParseInLocation(schedule.DateLayout, date, now.Location())
+		if err != nil || day.Format(schedule.DateLayout) != date {
+			return fmt.Errorf("invalid --date %q (want YYYY-MM-DD)", date)
+		}
+		var ok bool
+		if start, ok = w.OccurrenceStart(day); !ok {
+			return fmt.Errorf("schedule %d of '%s' (%s) doesn't run on %s", num, name, w, date)
+		}
+	}
+	if !start.After(now.Add(schedule.EditFreeze)) {
+		return fmt.Errorf("the %s occurrence of schedule %d for '%s' is open or starts within %s, and can't be skipped (pass --date to skip a later one)", date, num, name, freezeLead())
+	}
+	if err := database.AddScheduleSkip(name, schedule.Skip{Date: date, Window: w}, now); err != nil {
+		return err
+	}
+	fmt.Printf("Skipping schedule %d (%s) of '%s' on %s.\n", num, w, name, date)
+	return nil
+}
+
+var scheduleUnskipCmd = &cobra.Command{
+	Use:   "unskip [block] [number]",
+	Short: "Restore a skipped occurrence of a recurring block window",
+	Long: `Undoes 'schedule skip'. Without --date it restores the soonest skipped
+occurrence of that schedule. This only strengthens the block, so it is never refused.`,
+	Args: cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		num, err := strconv.Atoi(args[1])
+		if err != nil {
+			return fmt.Errorf("invalid schedule number %q", args[1])
+		}
+		date, _ := cmd.Flags().GetString("date")
+		database, err := openDB()
+		if err != nil {
+			return err
+		}
+		defer database.Close()
+		return unskipOccurrence(database, args[0], num, date)
+	},
+}
+
+func unskipOccurrence(database *db.DB, name string, num int, date string) error {
+	s, err := database.GetSchedule(name, num)
+	if err != nil {
+		return err
+	}
+	w := s.Window()
+	if date == "" {
+		skips, err := database.ScheduleSkips(name)
+		if err != nil {
+			return err
+		}
+		for _, k := range skips { // soonest first
+			if k.Window == w {
+				date = k.Date
+				break
+			}
+		}
+		if date == "" {
+			return fmt.Errorf("schedule %d of '%s' has no skipped occurrences", num, name)
+		}
+	}
+	removed, err := database.RemoveScheduleSkip(name, schedule.Skip{Date: date, Window: w})
+	if err != nil {
+		return err
+	}
+	if !removed {
+		return fmt.Errorf("schedule %d of '%s' isn't skipped on %s", num, name, date)
+	}
+	fmt.Printf("Schedule %d (%s) of '%s' will run on %s again.\n", num, w, name, date)
+	return nil
+}
+
 func init() {
+	scheduleUnskipCmd.Flags().String("date", "", "Skipped occurrence to restore, YYYY-MM-DD (default: the soonest)")
+	scheduleCmd.AddCommand(scheduleUnskipCmd)
+
+	scheduleSkipCmd.Flags().String("date", "", "Occurrence to skip, YYYY-MM-DD (default: the next one)")
+	scheduleCmd.AddCommand(scheduleSkipCmd)
+
 	scheduleAddCmd.Flags().String("days", "daily", "Days: daily, weekdays, weekends, mon-fri, or mon,wed,fri")
 	scheduleAddCmd.Flags().String("from", "", "Start time HH:MM (required)")
 	scheduleAddCmd.Flags().String("to", "", "End time HH:MM, or 24:00 for midnight (required)")
@@ -198,4 +317,16 @@ func init() {
 	scheduleCmd.AddCommand(scheduleListCmd)
 	scheduleCmd.AddCommand(scheduleRemoveCmd)
 	rootCmd.AddCommand(scheduleCmd)
+}
+
+// printSkips lists a block's skipped occurrences, if any.
+func printSkips(database *db.DB, name string) {
+	skips, err := database.ScheduleSkips(name)
+	if err != nil || len(skips) == 0 {
+		return
+	}
+	fmt.Println("Skipped:")
+	for _, k := range skips {
+		fmt.Printf("  %s %s\n", k.Date, k.Window)
+	}
 }

@@ -43,7 +43,9 @@ check that everything compiles: `CGO_ENABLED=0 go build ./...`.
 - **Schedule** (`internal/schedule/`): pure time logic for recurring windows
   (block windows, or `--allow` windows that keep a block on except while open);
   `EditFreeze` (2 h) is the lead time before a window during which the CLI
-  refuses weakening edits/removals of that block or schedule.
+  refuses weakening edits/removals of that block or schedule. `schedule skip` cancels one occurrence
+  of a recurring block window (`schedule_skips`, `schedule.Skip`) if it starts > `EditFreeze` away (`schedule unskip` undoes it);
+  `schedule remove-once` cancels an upcoming one-time window under the same rule.
 - **Holds** (`internal/cli/`): `blockHold` decides whether a block is held;
   `ensureEditable` refuses only edits that would weaken a held block, and
   `start` on an active block can only strengthen its locks. A block with allow

@@ -67,10 +67,26 @@ func (w Window) ActiveAt(t time.Time) bool {
 // any block window is open, or when it has allow windows and none of them is
 // open. A block with no windows is never enforced by its schedule.
 func Enforced(ws []Window, t time.Time) bool {
+	return EnforcedSkipping(ws, nil, t)
+}
+
+// DateLayout is how a Skip's date is written.
+const DateLayout = "2006-01-02"
+
+// Skip cancels one occurrence of a block window: the window w on the given
+// local date (DateLayout) is treated as closed. Allow windows are never
+// skipped, since skipping one would only make the block stricter.
+type Skip struct {
+	Date   string
+	Window Window
+}
+
+// EnforcedSkipping is Enforced with the occurrences in skips cancelled.
+func EnforcedSkipping(ws []Window, skips []Skip, t time.Time) bool {
 	hasAllow, inAllow := false, false
 	for _, w := range ws {
 		if !w.Allow {
-			if w.ActiveAt(t) {
+			if w.ActiveAt(t) && !skipped(skips, w, t) {
 				return true
 			}
 			continue
@@ -83,15 +99,57 @@ func Enforced(ws []Window, t time.Time) bool {
 	return hasAllow && !inAllow
 }
 
-// EnforcedWithin reports whether Enforced(ws, ·) holds at any instant in
-// [t, t+lead] (exact, since windows have minute granularity).
-func EnforcedWithin(ws []Window, t time.Time, lead time.Duration) bool {
-	for d := time.Duration(0); d <= lead; d += time.Minute {
-		if Enforced(ws, t.Add(d)) {
+func skipped(skips []Skip, w Window, t time.Time) bool {
+	date := t.Format(DateLayout)
+	for _, s := range skips {
+		if s.Date == date && s.Window == w {
 			return true
 		}
 	}
 	return false
+}
+
+// EnforcedWithin reports whether Enforced(ws, ·) holds at any instant in
+// [t, t+lead] (exact, since windows have minute granularity).
+func EnforcedWithin(ws []Window, t time.Time, lead time.Duration) bool {
+	return EnforcedWithinSkipping(ws, nil, t, lead)
+}
+
+// EnforcedWithinSkipping is EnforcedWithin with the occurrences in skips cancelled.
+func EnforcedWithinSkipping(ws []Window, skips []Skip, t time.Time, lead time.Duration) bool {
+	for d := time.Duration(0); d <= lead; d += time.Minute {
+		if EnforcedSkipping(ws, skips, t.Add(d)) {
+			return true
+		}
+	}
+	return false
+}
+
+// OccurrenceStart is when the window opens on the local date of day, or false
+// if it doesn't run that day (or the start time doesn't exist that day).
+func (w Window) OccurrenceStart(day time.Time) (time.Time, bool) {
+	if w.Days&(1<<uint(day.Weekday())) == 0 {
+		return time.Time{}, false
+	}
+	start := time.Date(day.Year(), day.Month(), day.Day(), w.Start/60, w.Start%60, 0, 0, day.Location())
+	return start, start.Hour()*60+start.Minute() == w.Start
+}
+
+// NextOccurrence is the first occurrence of the window that hasn't closed yet
+// at t (it may be open now), as the date it falls on and its opening time.
+func (w Window) NextOccurrence(t time.Time) (string, time.Time, bool) {
+	for i := 0; i <= 8; i++ {
+		day := t.AddDate(0, 0, i)
+		start, ok := w.OccurrenceStart(day)
+		if !ok {
+			continue
+		}
+		end := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, day.Location()).Add(time.Duration(w.End) * time.Minute)
+		if end.After(t) {
+			return day.Format(DateLayout), start, true
+		}
+	}
+	return "", time.Time{}, false
 }
 
 // Weakens reports whether replacing the windows from with to would leave the

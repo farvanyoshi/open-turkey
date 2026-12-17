@@ -289,6 +289,10 @@ func reconcileSchedules(d *db.DB, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	skips, err := d.AllScheduleSkips()
+	if err != nil {
+		return err
+	}
 	active, err := d.GetActiveBlocks()
 	if err != nil {
 		return err
@@ -314,7 +318,7 @@ func reconcileSchedules(d *db.DB, now time.Time) error {
 	}
 
 	for name, ws := range windows {
-		within := oneTimeActive[name] || schedule.Enforced(ws, now)
+		within := oneTimeActive[name] || schedule.EnforcedSkipping(ws, skips[name], now)
 
 		detail, err := d.GetBlock(name)
 		if err != nil {
@@ -350,7 +354,11 @@ func ScheduleActiveNow(d *db.DB, blockName string, now time.Time) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	return schedule.Enforced(db.Windows(schedules), now), nil
+	skips, err := d.ScheduleSkips(blockName)
+	if err != nil {
+		return false, err
+	}
+	return schedule.EnforcedSkipping(db.Windows(schedules), skips, now), nil
 }
 
 // ScheduleFrozen reports whether a block's schedule enforces it now or at any
@@ -361,7 +369,11 @@ func ScheduleFrozen(d *db.DB, blockName string, now time.Time) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return schedule.EnforcedWithin(db.Windows(schedules), now, schedule.EditFreeze), nil
+	skips, err := d.ScheduleSkips(blockName)
+	if err != nil {
+		return false, err
+	}
+	return schedule.EnforcedWithinSkipping(db.Windows(schedules), skips, now, schedule.EditFreeze), nil
 }
 
 // firewallDomains is the domain set the daemon last applied to the firewall.
