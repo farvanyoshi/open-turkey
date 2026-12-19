@@ -173,10 +173,7 @@ CREATE TABLE IF NOT EXISTS pending_edits (
     FOREIGN KEY (block_id) REFERENCES blocks(id) ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS critical_bypass (
-    grp   TEXT PRIMARY KEY,
-    until INTEGER NOT NULL
-);
+DROP TABLE IF EXISTS critical_bypass;
 
 CREATE TABLE IF NOT EXISTS active_blocks (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,

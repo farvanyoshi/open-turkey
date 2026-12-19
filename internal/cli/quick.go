@@ -116,7 +116,6 @@ active, the call adds to it, and any lock flags can only strengthen its locks.`,
 			msg += fmt.Sprintf(" [TIME-LOCKED until %s]", time.Unix(locks.until, 0).Format(blockTimeLayout))
 		}
 		fmt.Println(msg)
-		fmt.Print(criticalNote(apps))
 		notify("Open Turkey", "Quick block is now active")
 		return nil
 	},

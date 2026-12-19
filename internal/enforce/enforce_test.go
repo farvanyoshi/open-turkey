@@ -3,11 +3,9 @@ package enforce
 import (
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/brunodcdo/open-turkey/internal/blocker"
 	"github.com/brunodcdo/open-turkey/internal/db"
 	"github.com/brunodcdo/open-turkey/internal/schedule"
 )
@@ -387,55 +385,5 @@ func TestInputsAllowlist(t *testing.T) {
 	}
 	if len(bp.AllowDomains) != 2 {
 		t.Errorf("AllowDomains = %v; want 2 entries", bp.AllowDomains)
-	}
-}
-
-func TestSkipBypassed(t *testing.T) {
-	d, err := db.OpenDB(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	now := time.Unix(1000, 0)
-	apps := []string{"firefox", "discord", "dolphin", "code"}
-
-	if got := skipBypassedApps(apps, activeBypasses(d, now)); len(got) != 4 {
-		t.Fatalf("no bypass: want all apps, got %v", got)
-	}
-	d.SetBypass("firefox", 2000)
-	d.SetBypass("kde", 500) // already expired
-	got := skipBypassedApps(apps, activeBypasses(d, now))
-	if strings.Join(got, ",") != "discord,dolphin,code" {
-		t.Fatalf("got %v", got)
-	}
-}
-
-func TestSkipBypassedSites(t *testing.T) {
-	hosts := []string{"claude.ai", "www.claude.ai", "chatgpt.com", "notclaude.ai", "reddit.com"}
-	bp := blocker.BrowserPolicy{BlockDomains: hosts, BlockPatterns: []string{"*claude.ai*", "*gaming*"}}
-
-	h, p := skipBypassedSites(hosts, bp, nil)
-	if len(h) != 5 || len(p.BlockPatterns) != 2 {
-		t.Fatalf("no bypass must change nothing: %v %v", h, p)
-	}
-	h, p = skipBypassedSites(hosts, bp, map[string]int64{"kde": 1})
-	if len(h) != 5 {
-		t.Fatalf("kde bypass must not free sites: %v", h)
-	}
-	h, p = skipBypassedSites(hosts, bp, map[string]int64{"firefox": 1})
-	if strings.Join(h, ",") != "notclaude.ai,reddit.com" {
-		t.Fatalf("hosts: %v", h)
-	}
-	if strings.Join(p.BlockDomains, ",") != "notclaude.ai,reddit.com" || strings.Join(p.BlockPatterns, ",") != "*gaming*" {
-		t.Fatalf("policy: %+v", p)
-	}
-	if len(hosts) != 5 {
-		t.Fatal("input slice was modified")
-	}
-
-	allow := blocker.BrowserPolicy{AllowMode: true, AllowDomains: []string{"docs.python.org"}}
-	_, p = skipBypassedSites(nil, allow, map[string]int64{"firefox": 1})
-	if strings.Join(p.AllowDomains, ",") != "docs.python.org,claude.ai,chatgpt.com" {
-		t.Fatalf("allow: %v", p.AllowDomains)
 	}
 }

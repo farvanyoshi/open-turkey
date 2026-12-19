@@ -56,12 +56,6 @@ check that everything compiles: `CGO_ENABLED=0 go build ./...`.
   `systemd/` dir); `open-turkey-bin guard` writes/repairs them. The service has
   `RefuseManualStop` + unlimited restarts; a 15s watchdog timer and the daemon (every 30s) each
   re-create/unmask/enable/start the other. Uninstall deletes the units *before* stopping them.
-- **Critical apps** (`blocker/critical.go`, `cli/bypass.go`, `db/bypass.go`): Firefox, VS Code and
-  KDE are hardcoded groups (deliberately not extensible via CLI/DB/config). They can be blocked, but
-  `bypass <group>` (typing challenge, 100 chars) pauses killing that group for 30 min, even under
-  char/time locks or schedule windows; `enforce.skipBypassedApps` filters the kill list. The firefox
-  bypass also frees `claude.ai` and `chatgpt.com` (`blocker.BypassSites`; subdomains too) from the hosts,
-  firewall and browser-policy layers via `enforce.skipBypassedSites`; all other sites stay blocked.
 - **DB** (`internal/db/`): SQLite at `/var/lib/open-turkey/open-turkey.db` (WAL);
   `OPEN_TURKEY_DB` overrides the path (tests only; the unit never sets it).
   `db.go` core + `features.go` (modes, patterns, schedules, time locks, schema
@@ -83,7 +77,7 @@ Full usage and examples in `README.md`. Summary:
 `block create [--allowlist] [--template T] | add-site | add-app | remove-site |
 remove-app | add-pattern | remove-pattern | set-mode | export | import | list |
 info | remove`, `start [--lock] [--lock-chars N] [--for D | --until HH:MM]`,
-`quick --site/--app`, `stop`, `unlock`, `bypass [group]`, `status`, `schedule add [--allow]|list|remove`,
+`quick --site/--app`, `stop`, `unlock`, `status`, `schedule add [--allow]|list|remove`,
 `pending [cancel N]` (loosening edits take `--now`), and the hidden
 `prepare-uninstall` (run by `make uninstall`).
 
